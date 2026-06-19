@@ -1,0 +1,1004 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Scanner">
+<meta name="theme-color" content="#0F1B2D">
+<title>Scanner — documents</title>
+
+<!-- Manifeste PWA + icônes (fichiers externes) -->
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+
+<!-- jsPDF (export PDF) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+  :root{
+    --ink:#0F1B2D;
+    --ink-2:#16263d;
+    --ink-3:#1d3450;
+    --paper:#F7F4EC;
+    --paper-2:#ECE7DA;
+    --ink-text:#13233B;
+    --muted:#8295ad;
+    --muted-2:#6B7C93;
+    --line-dark:rgba(255,255,255,.10);
+    --line-paper:#D9D2C2;
+    --accent:#E8552D;
+    --accent-press:#C7461F;
+    --ok:#2E7D5B;
+    --danger:#C24B3A;
+    --bracket:#E8552D;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent;}
+  html,body{margin:0;padding:0;height:100%;}
+  body{
+    background:var(--ink);
+    color:#E9EEF5;
+    font-family:'Inter',system-ui,-apple-system,sans-serif;
+    overflow:hidden;
+    -webkit-user-select:none;user-select:none;
+  }
+  #app{
+    display:flex;flex-direction:column;
+    height:100dvh;
+    max-width:560px;margin:0 auto;
+    position:relative;
+  }
+
+  /* ---------- En-tête ---------- */
+  header{
+    flex:0 0 auto;
+    padding:calc(env(safe-area-inset-top) + 14px) 18px 12px;
+    display:flex;align-items:center;justify-content:space-between;
+    border-bottom:1px solid var(--line-dark);
+  }
+  .brand{display:flex;align-items:center;gap:10px;}
+  .reticle{
+    width:26px;height:26px;position:relative;flex:0 0 auto;
+  }
+  .reticle::before,.reticle::after{
+    content:"";position:absolute;width:9px;height:9px;
+    border:2px solid var(--bracket);
+  }
+  .reticle::before{top:0;left:0;border-right:0;border-bottom:0;}
+  .reticle::after{bottom:0;right:0;border-left:0;border-top:0;}
+  .reticle span{position:absolute;inset:0;}
+  .reticle span::before,.reticle span::after{
+    content:"";position:absolute;width:9px;height:9px;border:2px solid var(--bracket);
+  }
+  .reticle span::before{top:0;right:0;border-left:0;border-bottom:0;}
+  .reticle span::after{bottom:0;left:0;border-right:0;border-top:0;}
+  h1{
+    font-family:'Space Grotesk',sans-serif;font-size:18px;font-weight:600;
+    letter-spacing:.5px;margin:0;
+  }
+  .icon-btn{
+    background:var(--ink-2);border:1px solid var(--line-dark);color:#cdd8e6;
+    width:38px;height:38px;border-radius:11px;font-size:17px;
+    display:grid;place-items:center;cursor:pointer;
+  }
+  .icon-btn:active{background:var(--ink-3);}
+
+  /* ---------- Bandeau d'état (lecture machine) ---------- */
+  #readout{
+    flex:0 0 auto;
+    font-family:'Space Mono',monospace;font-size:11.5px;letter-spacing:.5px;
+    color:var(--muted);
+    padding:7px 18px;border-bottom:1px solid var(--line-dark);
+    display:flex;align-items:center;gap:8px;min-height:30px;
+  }
+  #readout .dot{width:7px;height:7px;border-radius:50%;background:var(--muted-2);}
+  #readout.busy .dot{background:var(--accent);animation:blink 1s steps(2) infinite;}
+  @keyframes blink{50%{opacity:.25}}
+
+  /* ---------- Zone principale ---------- */
+  main{flex:1 1 auto;overflow-y:auto;-webkit-overflow-scrolling:touch;}
+  .view{display:none;padding:18px;}
+  .view.active{display:block;}
+
+  /* ---------- Liste des pages ---------- */
+  .empty{
+    margin-top:14vh;text-align:center;color:var(--muted);
+  }
+  .empty .frame{
+    width:120px;height:150px;margin:0 auto 22px;position:relative;
+  }
+  .empty .frame i{position:absolute;width:26px;height:26px;border:2.5px solid var(--bracket);opacity:.85;}
+  .empty .frame .tl{top:0;left:0;border-right:0;border-bottom:0;}
+  .empty .frame .tr{top:0;right:0;border-left:0;border-bottom:0;}
+  .empty .frame .bl{bottom:0;left:0;border-right:0;border-top:0;}
+  .empty .frame .br{bottom:0;right:0;border-left:0;border-top:0;}
+  .empty .frame .scan{
+    position:absolute;left:8px;right:8px;height:2px;background:var(--accent);
+    top:50%;box-shadow:0 0 12px var(--accent);animation:sweep 2.6s ease-in-out infinite;
+  }
+  @keyframes sweep{0%,100%{top:14%}50%{top:86%}}
+  .empty h2{font-family:'Space Grotesk',sans-serif;color:#E9EEF5;font-size:20px;margin:0 0 6px;}
+  .empty p{margin:0 auto;max-width:260px;font-size:14px;line-height:1.5;}
+
+  .pages-head{
+    display:flex;align-items:baseline;justify-content:space-between;margin-bottom:14px;
+  }
+  .pages-head h2{font-family:'Space Grotesk',sans-serif;font-size:16px;font-weight:600;margin:0;}
+  .pages-head .count{font-family:'Space Mono',monospace;font-size:12px;color:var(--muted);}
+  .doc-tools{display:flex;gap:10px;margin-bottom:16px;}
+  .doc-tools .tool{
+    flex:1;display:flex;align-items:center;justify-content:center;gap:8px;
+    padding:13px;border-radius:12px;border:1px solid var(--line-dark);
+    background:var(--ink-2);color:#dbe4ef;font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:13.5px;cursor:pointer;
+  }
+  .doc-tools .tool:active{background:var(--ink-3);}
+  .doc-tools .tool .ic{font-size:16px;color:var(--accent);}
+  .page-grid{display:flex;flex-direction:column;gap:12px;}
+  .page-card{
+    display:flex;gap:12px;align-items:center;
+    background:var(--ink-2);border:1px solid var(--line-dark);
+    border-radius:14px;padding:10px;
+  }
+  .page-card .thumb{
+    width:62px;height:80px;border-radius:8px;object-fit:cover;
+    background:var(--paper-2);flex:0 0 auto;
+  }
+  .page-card .meta{flex:1 1 auto;min-width:0;}
+  .page-card .meta .idx{font-family:'Space Mono',monospace;font-size:12px;color:var(--accent);letter-spacing:.5px;}
+  .page-card .meta .dim{font-family:'Space Mono',monospace;font-size:11px;color:var(--muted);margin-top:2px;}
+  .page-card .ops{display:flex;gap:6px;flex:0 0 auto;}
+  .op{
+    width:34px;height:34px;border-radius:9px;border:1px solid var(--line-dark);
+    background:var(--ink-3);color:#cdd8e6;font-size:14px;display:grid;place-items:center;cursor:pointer;
+  }
+  .op:active{background:#26405f;}
+  .op.del{color:#f0a99c;}
+  .op:disabled{opacity:.3;}
+
+  /* ---------- Barre d'actions basse ---------- */
+  footer{
+    flex:0 0 auto;
+    padding:12px 18px calc(env(safe-area-inset-bottom) + 14px);
+    border-top:1px solid var(--line-dark);
+    display:flex;gap:10px;align-items:stretch;
+    background:var(--ink);
+  }
+  .capture{
+    flex:1 1 auto;position:relative;
+    background:var(--accent);color:#fff;border:none;border-radius:14px;
+    font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:15.5px;letter-spacing:.3px;
+    padding:16px 14px;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:9px;
+  }
+  .capture:active{background:var(--accent-press);}
+  .capture.alt{background:var(--ink-2);color:#e9eef5;border:1px solid var(--accent);}
+  .capture.alt:active{background:var(--ink-3);}
+  .capture.alt .corner{border-color:rgba(232,85,45,.6);}
+  .capture .corner{position:absolute;width:10px;height:10px;border:2px solid rgba(255,255,255,.55);}
+  .capture .c1{top:7px;left:7px;border-right:0;border-bottom:0;}
+  .capture .c2{top:7px;right:7px;border-left:0;border-bottom:0;}
+  .capture .c3{bottom:7px;left:7px;border-right:0;border-top:0;}
+  .capture .c4{bottom:7px;right:7px;border-left:0;border-top:0;}
+  .secondary{
+    flex:0 0 auto;min-width:64px;
+    background:var(--ink-2);color:#dbe4ef;border:1px solid var(--line-dark);
+    border-radius:14px;font-family:'Space Mono',monospace;font-size:12px;font-weight:700;
+    padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;
+  }
+  .secondary:active{background:var(--ink-3);}
+  .secondary:disabled{opacity:.4;}
+  .secondary .ic{font-size:17px;}
+
+  /* ---------- Éditeur ---------- */
+  .editor-stage{display:flex;flex-direction:column;align-items:center;}
+  .step-tabs{
+    display:flex;gap:8px;width:100%;margin-bottom:14px;
+    font-family:'Space Mono',monospace;font-size:11px;letter-spacing:.5px;
+  }
+  .step-tabs .st{
+    flex:1;text-align:center;padding:8px;border-radius:10px;
+    background:var(--ink-2);border:1px solid var(--line-dark);color:var(--muted);
+  }
+  .step-tabs .st.on{background:var(--accent);color:#fff;border-color:var(--accent);}
+  #cropWrap,#filterWrap{position:relative;width:100%;display:flex;justify-content:center;}
+  #cropCanvas,#filterCanvas{
+    max-width:100%;border-radius:10px;background:#000;display:block;
+  }
+  #cropOverlay{position:absolute;left:50%;transform:translateX(-50%);top:0;touch-action:none;}
+  #cropOverlay polygon{fill:rgba(232,85,45,.12);stroke:var(--accent);stroke-width:2;}
+  #cropOverlay circle{fill:#fff;stroke:var(--accent);stroke-width:3;}
+  .controls{width:100%;margin-top:16px;}
+  .seg{display:flex;gap:8px;margin-bottom:16px;}
+  .seg button{
+    flex:1;padding:11px;border-radius:11px;border:1px solid var(--line-dark);
+    background:var(--ink-2);color:#cfdaea;font-family:'Inter',sans-serif;font-size:13px;font-weight:500;cursor:pointer;
+  }
+  .seg button.on{background:var(--paper);color:var(--ink-text);border-color:var(--paper);font-weight:600;}
+  .slider-row{margin-bottom:14px;}
+  .slider-row label{
+    display:flex;justify-content:space-between;font-family:'Space Mono',monospace;
+    font-size:11px;color:var(--muted);letter-spacing:.5px;margin-bottom:6px;text-transform:uppercase;
+  }
+  .slider-row label b{color:#cfdaea;}
+  input[type=range]{
+    width:100%;-webkit-appearance:none;height:4px;border-radius:4px;background:var(--ink-3);outline:none;
+  }
+  input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;width:22px;height:22px;border-radius:50%;background:var(--accent);border:3px solid var(--ink);cursor:pointer;
+  }
+  .editor-actions{display:flex;gap:10px;width:100%;margin-top:8px;}
+  .btn{
+    flex:1;padding:14px;border-radius:13px;border:none;cursor:pointer;
+    font-family:'Space Grotesk',sans-serif;font-weight:600;font-size:14.5px;
+  }
+  .btn.ghost{background:var(--ink-2);color:#cfdaea;border:1px solid var(--line-dark);}
+  .btn.ghost:active{background:var(--ink-3);}
+  .btn.primary{background:var(--accent);color:#fff;}
+  .btn.primary:active{background:var(--accent-press);}
+  .btn.dark{background:var(--ink-3);color:#cfdaea;}
+
+  /* ---------- Vue texte (OCR) ---------- */
+  #ocrText{
+    width:100%;min-height:46vh;background:var(--paper);color:var(--ink-text);
+    border:none;border-radius:12px;padding:16px;font-family:'Inter',sans-serif;font-size:15px;line-height:1.6;
+    resize:vertical;-webkit-user-select:text;user-select:text;
+  }
+  .text-actions{display:flex;gap:10px;margin-top:14px;}
+
+  /* ---------- Sheet / aide ---------- */
+  .sheet-bg{
+    position:fixed;inset:0;background:rgba(5,10,18,.6);display:none;z-index:40;align-items:flex-end;
+  }
+  .sheet-bg.open{display:flex;}
+  .sheet{
+    width:100%;max-width:560px;margin:0 auto;background:var(--ink-2);
+    border-radius:20px 20px 0 0;padding:22px 22px calc(env(safe-area-inset-bottom) + 24px);
+    border-top:1px solid var(--line-dark);
+  }
+  .sheet h3{font-family:'Space Grotesk',sans-serif;margin:0 0 4px;font-size:17px;}
+  .sheet p,.sheet li{font-size:14px;line-height:1.55;color:#c4d0de;}
+  .sheet ol{padding-left:20px;margin:10px 0;}
+  .sheet .close{margin-top:14px;}
+
+  /* ---------- Toast ---------- */
+  #toast{
+    position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 96px);transform:translateX(-50%) translateY(20px);
+    background:var(--ink-3);color:#fff;border:1px solid var(--line-dark);
+    padding:11px 18px;border-radius:12px;font-size:13.5px;opacity:0;transition:.25s;z-index:60;pointer-events:none;
+    max-width:84%;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%) translateY(0);}
+
+  /* ---------- Overlay de chargement ---------- */
+  #loader{
+    position:fixed;inset:0;background:rgba(15,27,45,.92);display:none;z-index:50;
+    flex-direction:column;align-items:center;justify-content:center;gap:18px;
+  }
+  #loader.open{display:flex;}
+  #loader .ring{width:46px;height:46px;border:3px solid var(--ink-3);border-top-color:var(--accent);border-radius:50%;animation:spin 1s linear infinite;}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  #loader .msg{font-family:'Space Mono',monospace;font-size:13px;color:#cfdaea;letter-spacing:.5px;}
+  #loader .bar{width:60%;max-width:240px;height:5px;border-radius:5px;background:var(--ink-3);overflow:hidden;display:none;}
+  #loader .bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .2s;}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="brand">
+      <div class="reticle"><span></span></div>
+      <h1>SCANNER</h1>
+    </div>
+    <button class="icon-btn" id="helpBtn" aria-label="Aide">?</button>
+  </header>
+
+  <div id="readout"><span class="dot"></span><span id="readoutText">Prêt — aucune page</span></div>
+
+  <main>
+    <!-- Vue : liste des pages -->
+    <section class="view active" id="view-pages">
+      <div id="emptyState" class="empty">
+        <div class="frame"><i class="tl"></i><i class="tr"></i><i class="bl"></i><i class="br"></i><div class="scan"></div></div>
+        <h2>Aucune page</h2>
+        <p>Photographie un document : il sera détouré, redressé et nettoyé automatiquement.</p>
+      </div>
+      <div id="pagesContent" style="display:none;">
+        <div class="pages-head">
+          <h2>Document</h2>
+          <span class="count" id="pageCount">0 page</span>
+        </div>
+        <div class="doc-tools">
+          <button class="tool" id="ocrBtn"><span class="ic">⌶</span> Extraire le texte</button>
+          <button class="tool" id="pdfBtn"><span class="ic">⬇</span> Exporter en PDF</button>
+        </div>
+        <div class="page-grid" id="pageGrid"></div>
+      </div>
+    </section>
+
+    <!-- Vue : éditeur -->
+    <section class="view" id="view-editor">
+      <div class="step-tabs">
+        <div class="st on" id="tabCrop">1 · CADRER</div>
+        <div class="st" id="tabFilter">2 · AMÉLIORER</div>
+      </div>
+
+      <!-- Étape cadrage -->
+      <div class="editor-stage" id="stageCrop">
+        <div id="cropWrap">
+          <canvas id="cropCanvas"></canvas>
+          <svg id="cropOverlay" xmlns="http://www.w3.org/2000/svg">
+            <polygon id="cropPoly" points=""></polygon>
+            <circle id="h0" r="13"></circle>
+            <circle id="h1" r="13"></circle>
+            <circle id="h2" r="13"></circle>
+            <circle id="h3" r="13"></circle>
+          </svg>
+        </div>
+        <div class="editor-actions">
+          <button class="btn ghost" id="cancelEdit">Annuler</button>
+          <button class="btn dark" id="autoDetect">Auto</button>
+          <button class="btn primary" id="applyCrop">Suivant</button>
+        </div>
+      </div>
+
+      <!-- Étape filtre -->
+      <div class="editor-stage" id="stageFilter" style="display:none;">
+        <div id="filterWrap"><canvas id="filterCanvas"></canvas></div>
+        <div class="controls">
+          <div class="seg" id="modeSeg">
+            <button data-mode="color" class="on">Couleur</button>
+            <button data-mode="gray">Gris</button>
+            <button data-mode="bw">Noir &amp; blanc</button>
+          </div>
+          <div class="slider-row">
+            <label>Luminosité <b id="valBright">0</b></label>
+            <input type="range" id="bright" min="-100" max="100" value="0">
+          </div>
+          <div class="slider-row">
+            <label>Contraste <b id="valContrast">0</b></label>
+            <input type="range" id="contrast" min="-100" max="100" value="0">
+          </div>
+          <div class="slider-row" id="threshRow" style="display:none;">
+            <label>Seuil N&amp;B <b id="valThresh">135</b></label>
+            <input type="range" id="thresh" min="40" max="220" value="135">
+          </div>
+        </div>
+        <div class="editor-actions">
+          <button class="btn ghost" id="backToCrop">Retour</button>
+          <button class="btn primary" id="savePage">Enregistrer</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Vue : texte OCR -->
+    <section class="view" id="view-text">
+      <div class="pages-head">
+        <h2>Texte extrait</h2>
+        <span class="count" id="ocrInfo">—</span>
+      </div>
+      <textarea id="ocrText" placeholder="Le texte reconnu apparaîtra ici…"></textarea>
+      <div class="text-actions">
+        <button class="btn ghost" id="closeText">Fermer</button>
+        <button class="btn dark" id="downloadText">.txt</button>
+        <button class="btn primary" id="copyText">Copier</button>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <button class="capture" id="photoBtn">
+      <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+      <span style="font-size:19px;">⊡</span> Photo
+    </button>
+    <button class="capture alt" id="importBtn">
+      <span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span>
+      <span style="font-size:19px;">⤓</span> Importer
+    </button>
+  </footer>
+</div>
+
+<input type="file" id="cameraInput" accept="image/*" capture="environment" style="position:absolute;left:-9999px;">
+<input type="file" id="importInput" accept="image/*,application/pdf,.pdf,.heic,.heif" multiple style="position:absolute;left:-9999px;">
+
+<!-- Aide -->
+<div class="sheet-bg" id="helpSheet">
+  <div class="sheet">
+    <h3>Installer sur l'iPhone</h3>
+    <p>Pour utiliser Scanner comme une vraie app, plein écran :</p>
+    <ol>
+      <li>Ouvre cette page dans <b>Safari</b>.</li>
+      <li>Touche l'icône <b>Partager</b> (le carré avec une flèche).</li>
+      <li>Choisis <b>« Sur l'écran d'accueil »</b>.</li>
+    </ol>
+    <p style="color:var(--muted);font-size:12.5px;">Astuce : la détection des bords, l'OCR et l'import de PDF téléchargent des outils au 1ᵉ usage — garde une connexion la première fois.</p>
+    <button class="btn primary close" id="helpClose">Compris</button>
+  </div>
+</div>
+
+<div id="toast"></div>
+<div id="loader"><div class="ring"></div><div class="msg" id="loaderMsg">Chargement…</div><div class="bar" id="loaderBar"><i></i></div></div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   ÉTAT GLOBAL
+   pages = [{ id, data(dataURL JPEG), w, h, thumb(dataURL) }]
+   (en mémoire pour la session — voir note de fin)
+   ============================================================ */
+const state = { pages: [] };
+const editor = { pageId:null, source:null, warped:null, corners:null, scale:1, drag:null,
+                 settings:{ mode:'color', brightness:0, contrast:0, threshold:135 } };
+
+const $ = (id)=>document.getElementById(id);
+const clamp255 = v => v<0?0:(v>255?255:v|0);
+
+/* ============================================================
+   UTILITAIRES UI
+   ============================================================ */
+function showView(id){
+  document.querySelectorAll('.view').forEach(v=>v.classList.remove('active'));
+  $('view-'+id).classList.add('active');
+  $('app').querySelector('main').scrollTop = 0;
+}
+let toastTimer;
+function toast(msg){
+  const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600);
+}
+function setReadout(text, busy=false){
+  $('readoutText').textContent=text;
+  $('readout').classList.toggle('busy', busy);
+}
+function showLoader(msg, withBar=false){
+  $('loaderMsg').textContent=msg;
+  $('loaderBar').style.display = withBar?'block':'none';
+  $('loaderBar').querySelector('i').style.width='0%';
+  $('loader').classList.add('open');
+}
+function setLoaderProgress(p){ $('loaderBar').querySelector('i').style.width=Math.round(p*100)+'%'; }
+function hideLoader(){ $('loader').classList.remove('open'); }
+
+/* ============================================================
+   LISTE DES PAGES
+   ============================================================ */
+function refreshPages(){
+  const has = state.pages.length>0;
+  $('emptyState').style.display = has?'none':'block';
+  $('pagesContent').style.display = has?'block':'none';
+  $('pageCount').textContent = state.pages.length + (state.pages.length>1?' pages':' page');
+  setReadout(has ? `${state.pages.length} page(s) · prêt à exporter`
+                 : 'Prêt — aucune page');
+
+  const grid=$('pageGrid'); grid.innerHTML='';
+  state.pages.forEach((p,i)=>{
+    const card=document.createElement('div'); card.className='page-card';
+    const num=String(i+1).padStart(2,'0');
+    const tot=String(state.pages.length).padStart(2,'0');
+    card.innerHTML=`
+      <img class="thumb" src="${p.thumb}" alt="">
+      <div class="meta">
+        <div class="idx">PAGE ${num} / ${tot}</div>
+        <div class="dim">${p.w}×${p.h}px</div>
+      </div>
+      <div class="ops">
+        <button class="op up" ${i===0?'disabled':''} title="Monter">↑</button>
+        <button class="op down" ${i===state.pages.length-1?'disabled':''} title="Descendre">↓</button>
+        <button class="op edit" title="Modifier">✎</button>
+        <button class="op del" title="Supprimer">✕</button>
+      </div>`;
+    card.querySelector('.up').onclick   = ()=>movePage(i,-1);
+    card.querySelector('.down').onclick = ()=>movePage(i,1);
+    card.querySelector('.edit').onclick = ()=>reEditPage(p.id);
+    card.querySelector('.del').onclick  = ()=>{ state.pages.splice(i,1); refreshPages(); };
+    grid.appendChild(card);
+  });
+}
+function movePage(i,dir){
+  const j=i+dir; if(j<0||j>=state.pages.length) return;
+  const t=state.pages[i]; state.pages[i]=state.pages[j]; state.pages[j]=t; refreshPages();
+}
+
+/* ============================================================
+   CHARGEMENT & REDIMENSIONNEMENT IMAGE
+   ============================================================ */
+function loadImageFromFile(file){
+  return new Promise((res,rej)=>{
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.onload=()=>{ URL.revokeObjectURL(url); res(img); };
+    img.onerror=e=>{ URL.revokeObjectURL(url); rej(e); };
+    img.src=url;
+  });
+}
+function imageToCanvas(img, maxDim=2200){
+  let w=img.naturalWidth, h=img.naturalHeight;
+  const scale=Math.min(1, maxDim/Math.max(w,h));
+  const c=document.createElement('canvas');
+  c.width=Math.max(1,Math.round(w*scale)); c.height=Math.max(1,Math.round(h*scale));
+  c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+  return c;
+}
+function cloneCanvas(src){
+  const c=document.createElement('canvas'); c.width=src.width; c.height=src.height;
+  c.getContext('2d').drawImage(src,0,0); return c;
+}
+function makeThumb(canvas, max=240){
+  const scale=Math.min(1, max/Math.max(canvas.width,canvas.height));
+  const c=document.createElement('canvas');
+  c.width=Math.round(canvas.width*scale); c.height=Math.round(canvas.height*scale);
+  c.getContext('2d').drawImage(canvas,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',0.7);
+}
+
+/* ============================================================
+   OpenCV.js — chargement paresseux + détection / perspective
+   ============================================================ */
+let opencvPromise=null;
+function ensureOpenCV(){
+  if(window.cv && window.cv.Mat) return Promise.resolve(true);
+  if(opencvPromise) return opencvPromise;
+  opencvPromise=new Promise((resolve)=>{
+    const s=document.createElement('script');
+    s.async=true; s.src='https://docs.opencv.org/4.10.0/opencv.js';
+    s.onload=()=>{
+      const check=()=>{
+        if(window.cv && window.cv.Mat) return resolve(true);
+        if(window.cv && typeof window.cv.then==='function'){ window.cv.then(c=>{window.cv=c;resolve(true);}); return; }
+        if(window.cv){ window.cv['onRuntimeInitialized']=()=>resolve(true); return; }
+        setTimeout(check,60);
+      };
+      check();
+    };
+    s.onerror=()=>resolve(false);
+    document.body.appendChild(s);
+  });
+  return opencvPromise;
+}
+function orderCorners(pts){
+  const sum=p=>p.x+p.y, diff=p=>p.y-p.x;
+  const tl=pts.reduce((a,b)=>sum(b)<sum(a)?b:a);
+  const br=pts.reduce((a,b)=>sum(b)>sum(a)?b:a);
+  const tr=pts.reduce((a,b)=>diff(b)<diff(a)?b:a);
+  const bl=pts.reduce((a,b)=>diff(b)>diff(a)?b:a);
+  return [tl,tr,br,bl];
+}
+function detectDocument(srcCanvas){
+  const cv=window.cv; if(!cv||!cv.Mat) return null;
+  let src,gray,edges,kernel,contours,hierarchy;
+  try{
+    src=cv.imread(srcCanvas);
+    gray=new cv.Mat(); cv.cvtColor(src,gray,cv.COLOR_RGBA2GRAY);
+    cv.GaussianBlur(gray,gray,new cv.Size(5,5),0,0,cv.BORDER_DEFAULT);
+    edges=new cv.Mat(); cv.Canny(gray,edges,60,180);
+    kernel=cv.Mat.ones(5,5,cv.CV_8U); cv.dilate(edges,edges,kernel);
+    contours=new cv.MatVector(); hierarchy=new cv.Mat();
+    cv.findContours(edges,contours,hierarchy,cv.RETR_LIST,cv.CHAIN_APPROX_SIMPLE);
+    const minArea=src.rows*src.cols*0.15;
+    let best=null,bestArea=0;
+    for(let i=0;i<contours.size();i++){
+      const c=contours.get(i);
+      const area=cv.contourArea(c);
+      if(area<minArea){ c.delete(); continue; }
+      const peri=cv.arcLength(c,true);
+      const approx=new cv.Mat();
+      cv.approxPolyDP(c,approx,0.02*peri,true);
+      if(approx.rows===4 && area>bestArea){ if(best)best.delete(); best=approx; bestArea=area; }
+      else approx.delete();
+      c.delete();
+    }
+    let result=null;
+    if(best){
+      const pts=[];
+      for(let i=0;i<4;i++) pts.push({x:best.data32S[i*2], y:best.data32S[i*2+1]});
+      result=orderCorners(pts);
+      best.delete();
+    }
+    return result;
+  }catch(e){ console.warn('detect',e); return null; }
+  finally{ [src,gray,edges,kernel,contours,hierarchy].forEach(m=>{try{m&&m.delete();}catch(_){}}); }
+}
+function warpPerspective(srcCanvas, corners){
+  const cv=window.cv;
+  const [tl,tr,br,bl]=corners;
+  const wTop=Math.hypot(tr.x-tl.x,tr.y-tl.y), wBot=Math.hypot(br.x-bl.x,br.y-bl.y);
+  const hLft=Math.hypot(bl.x-tl.x,bl.y-tl.y), hRgt=Math.hypot(br.x-tr.x,br.y-tr.y);
+  const W=Math.max(1,Math.round(Math.max(wTop,wBot)));
+  const H=Math.max(1,Math.round(Math.max(hLft,hRgt)));
+  let src,dst,M,srcTri,dstTri;
+  try{
+    src=cv.imread(srcCanvas);
+    srcTri=cv.matFromArray(4,1,cv.CV_32FC2,[tl.x,tl.y, tr.x,tr.y, br.x,br.y, bl.x,bl.y]);
+    dstTri=cv.matFromArray(4,1,cv.CV_32FC2,[0,0, W,0, W,H, 0,H]);
+    M=cv.getPerspectiveTransform(srcTri,dstTri);
+    dst=new cv.Mat();
+    cv.warpPerspective(src,dst,M,new cv.Size(W,H),cv.INTER_LINEAR,cv.BORDER_CONSTANT,new cv.Scalar(255,255,255,255));
+    const out=document.createElement('canvas');
+    cv.imshow(out,dst);
+    return out;
+  } finally { [src,dst,M,srcTri,dstTri].forEach(m=>{try{m&&m.delete();}catch(_){}}); }
+}
+/* Repli sans OpenCV : recadrage rectangulaire (sans correction de perspective) */
+function bboxCrop(srcCanvas, corners){
+  const xs=corners.map(c=>c.x), ys=corners.map(c=>c.y);
+  const x0=Math.max(0,Math.min(...xs)), y0=Math.max(0,Math.min(...ys));
+  const x1=Math.min(srcCanvas.width,Math.max(...xs)), y1=Math.min(srcCanvas.height,Math.max(...ys));
+  const w=Math.max(1,Math.round(x1-x0)), h=Math.max(1,Math.round(y1-y0));
+  const out=document.createElement('canvas'); out.width=w; out.height=h;
+  out.getContext('2d').drawImage(srcCanvas, x0,y0,w,h, 0,0,w,h);
+  return out;
+}
+
+/* ============================================================
+   ÉDITEUR — étape 1 : cadrage
+   ============================================================ */
+function openEditor(sourceCanvas, pageId=null){
+  editor.pageId=pageId; editor.source=sourceCanvas; editor.warped=null;
+  editor.settings={ mode:'color', brightness:0, contrast:0, threshold:135 };
+  switchStep('crop');
+  setupCropStage();
+  showView('editor');
+  setReadout('Cadrage du document', false);
+}
+function switchStep(step){
+  const crop=step==='crop';
+  $('stageCrop').style.display=crop?'flex':'none';
+  $('stageFilter').style.display=crop?'none':'flex';
+  $('tabCrop').classList.toggle('on',crop);
+  $('tabFilter').classList.toggle('on',!crop);
+}
+function setupCropStage(){
+  const src=editor.source;
+  const main=document.querySelector('main');
+  const availW=Math.min(main.clientWidth-36, 524);
+  const scale=Math.min(1, availW/src.width);
+  editor.scale=scale;
+  const dispW=Math.round(src.width*scale), dispH=Math.round(src.height*scale);
+
+  const cv=$('cropCanvas'); cv.width=dispW; cv.height=dispH;
+  cv.getContext('2d').drawImage(src,0,0,dispW,dispH);
+
+  const ov=$('cropOverlay'); ov.setAttribute('width',dispW); ov.setAttribute('height',dispH);
+  ov.setAttribute('viewBox',`0 0 ${dispW} ${dispH}`);
+
+  // coins par défaut : insérés de 8 %
+  const ix=src.width*0.08, iy=src.height*0.08;
+  editor.corners=[ {x:ix,y:iy}, {x:src.width-ix,y:iy}, {x:src.width-ix,y:src.height-iy}, {x:ix,y:src.height-iy} ];
+  drawCornersFromSource();
+}
+function drawCornersFromSource(){
+  const s=editor.scale;
+  editor.corners.forEach((c,i)=>{
+    const h=$('h'+i); h.setAttribute('cx',c.x*s); h.setAttribute('cy',c.y*s);
+  });
+  $('cropPoly').setAttribute('points',
+    editor.corners.map(c=>`${c.x*s},${c.y*s}`).join(' '));
+}
+// Glisser-déposer des coins
+['h0','h1','h2','h3'].forEach((id,idx)=>{
+  const h=$(id);
+  h.addEventListener('pointerdown',e=>{ e.preventDefault(); editor.drag=idx; h.setPointerCapture(e.pointerId); });
+});
+$('cropOverlay').addEventListener('pointermove',e=>{
+  if(editor.drag===null||editor.drag===undefined) return;
+  const r=$('cropOverlay').getBoundingClientRect();
+  const s=editor.scale;
+  let x=(e.clientX-r.left)/s, y=(e.clientY-r.top)/s;
+  x=Math.max(0,Math.min(editor.source.width,x));
+  y=Math.max(0,Math.min(editor.source.height,y));
+  editor.corners[editor.drag]={x,y};
+  drawCornersFromSource();
+});
+function endDrag(){ editor.drag=null; }
+$('cropOverlay').addEventListener('pointerup',endDrag);
+$('cropOverlay').addEventListener('pointercancel',endDrag);
+
+$('autoDetect').onclick=async()=>{
+  showLoader('Analyse des bords…');
+  const ok=await ensureOpenCV();
+  if(!ok){ hideLoader(); toast('Détection indisponible — ajuste les coins à la main.'); return; }
+  const found=detectDocument(editor.source);
+  hideLoader();
+  if(found){ editor.corners=found; drawCornersFromSource(); toast('Bords détectés. Ajuste si besoin.'); }
+  else toast('Bords non trouvés — place les coins manuellement.');
+};
+
+$('applyCrop').onclick=async()=>{
+  showLoader('Redressement…');
+  let result;
+  const ok=await ensureOpenCV();
+  try{
+    result = ok ? warpPerspective(editor.source, editor.corners)
+                : bboxCrop(editor.source, editor.corners);
+  }catch(e){ console.warn(e); result=bboxCrop(editor.source, editor.corners); }
+  editor.warped=result;
+  hideLoader();
+  setupFilterStage();
+  switchStep('filter');
+  setReadout('Réglage de l’image', false);
+};
+$('cancelEdit').onclick=()=>{ showView('pages'); refreshPages(); };
+$('backToCrop').onclick=()=>{ switchStep('crop'); setReadout('Cadrage du document'); };
+
+/* ============================================================
+   ÉDITEUR — étape 2 : filtre
+   ============================================================ */
+let filterBaseData=null; // pixels couleur de l'aperçu (non filtrés)
+function setupFilterStage(){
+  const src=editor.warped;
+  const main=document.querySelector('main');
+  const availW=Math.min(main.clientWidth-36, 524);
+  const scale=Math.min(1, availW/src.width, 760/src.height);
+  const dispW=Math.max(1,Math.round(src.width*scale)), dispH=Math.max(1,Math.round(src.height*scale));
+  const cv=$('filterCanvas'); cv.width=dispW; cv.height=dispH;
+  const ctx=cv.getContext('2d'); ctx.drawImage(src,0,0,dispW,dispH);
+  filterBaseData=ctx.getImageData(0,0,dispW,dispH);
+  // reset contrôles
+  editor.settings={ mode:'color', brightness:0, contrast:0, threshold:135 };
+  $('bright').value=0; $('contrast').value=0; $('thresh').value=135;
+  $('valBright').textContent='0'; $('valContrast').textContent='0'; $('valThresh').textContent='135';
+  document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.toggle('on',b.dataset.mode==='color'));
+  $('threshRow').style.display='none';
+  applyPreview();
+}
+function processImageData(imageData, st){
+  const d=imageData.data;
+  const C=Math.max(-127,Math.min(127, st.contrast*1.27));
+  const factor=(259*(C+255))/(255*(259-C));
+  const b=st.brightness*2.0;
+  for(let i=0;i<d.length;i+=4){
+    let r=factor*(d[i]-128)+128+b;
+    let g=factor*(d[i+1]-128)+128+b;
+    let bl=factor*(d[i+2]-128)+128+b;
+    if(st.mode==='color'){ d[i]=clamp255(r); d[i+1]=clamp255(g); d[i+2]=clamp255(bl); }
+    else{
+      let lum=0.299*r+0.587*g+0.114*bl;
+      if(st.mode==='gray'){ lum=clamp255(lum); d[i]=d[i+1]=d[i+2]=lum; }
+      else{ const v=lum>st.threshold?255:0; d[i]=d[i+1]=d[i+2]=v; }
+    }
+  }
+}
+function applyPreview(){
+  if(!filterBaseData) return;
+  const cv=$('filterCanvas'); const ctx=cv.getContext('2d');
+  const copy=new ImageData(new Uint8ClampedArray(filterBaseData.data), filterBaseData.width, filterBaseData.height);
+  processImageData(copy, editor.settings);
+  ctx.putImageData(copy,0,0);
+}
+document.querySelectorAll('#modeSeg button').forEach(btn=>{
+  btn.onclick=()=>{
+    document.querySelectorAll('#modeSeg button').forEach(b=>b.classList.remove('on'));
+    btn.classList.add('on');
+    editor.settings.mode=btn.dataset.mode;
+    $('threshRow').style.display = btn.dataset.mode==='bw'?'block':'none';
+    applyPreview();
+  };
+});
+$('bright').oninput=e=>{ editor.settings.brightness=+e.target.value; $('valBright').textContent=e.target.value; applyPreview(); };
+$('contrast').oninput=e=>{ editor.settings.contrast=+e.target.value; $('valContrast').textContent=e.target.value; applyPreview(); };
+$('thresh').oninput=e=>{ editor.settings.threshold=+e.target.value; $('valThresh').textContent=e.target.value; applyPreview(); };
+
+$('savePage').onclick=()=>{
+  // applique les réglages sur l'image pleine résolution
+  const full=cloneCanvas(editor.warped);
+  const ctx=full.getContext('2d');
+  const id=ctx.getImageData(0,0,full.width,full.height);
+  processImageData(id, editor.settings);
+  ctx.putImageData(id,0,0);
+  const data=full.toDataURL('image/jpeg',0.88);
+  const page={ id:editor.pageId||('p'+Date.now()+Math.random().toString(16).slice(2)),
+               data, w:full.width, h:full.height, thumb:makeThumb(full) };
+  if(editor.pageId){
+    const idx=state.pages.findIndex(p=>p.id===editor.pageId);
+    if(idx>=0) state.pages[idx]=page; else state.pages.push(page);
+  } else state.pages.push(page);
+  editor.pageId=null;
+  showView('pages'); refreshPages();
+  toast('Page enregistrée.');
+};
+
+/* Re-modifier une page : on repart de l'image enregistrée comme source */
+async function reEditPage(id){
+  const p=state.pages.find(x=>x.id===id); if(!p) return;
+  showLoader('Ouverture…');
+  const img=await loadImageFromFile(await (await fetch(p.data)).blob());
+  hideLoader();
+  openEditor(imageToCanvas(img, 2200), id);
+}
+
+/* ============================================================
+   CAPTURE
+   ============================================================ */
+/* Ajoute une page directement (sans passer par l'éditeur) */
+function addPageFromCanvas(canvas){
+  const data=canvas.toDataURL('image/jpeg',0.88);
+  state.pages.push({ id:'p'+Date.now()+Math.random().toString(16).slice(2),
+                     data, w:canvas.width, h:canvas.height, thumb:makeThumb(canvas) });
+}
+
+/* pdf.js — chargement paresseux pour rastériser un PDF importé */
+let pdfjsPromise=null;
+function ensurePdfjs(){
+  if(window.pdfjsLib) return Promise.resolve(true);
+  if(pdfjsPromise) return pdfjsPromise;
+  pdfjsPromise=new Promise(resolve=>{
+    const s=document.createElement('script');
+    s.src='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    s.onload=()=>{
+      if(window.pdfjsLib){
+        pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        resolve(true);
+      } else resolve(false);
+    };
+    s.onerror=()=>resolve(false);
+    document.body.appendChild(s);
+  });
+  return pdfjsPromise;
+}
+async function rasterizePDF(file, maxDim=2000){
+  const ok=await ensurePdfjs();
+  if(!ok) throw new Error('pdfjs');
+  const buf=await file.arrayBuffer();
+  const pdf=await pdfjsLib.getDocument({data:buf}).promise;
+  const canvases=[];
+  for(let n=1;n<=pdf.numPages;n++){
+    const page=await pdf.getPage(n);
+    let vp=page.getViewport({scale:1});
+    const scale=Math.min(3, maxDim/Math.max(vp.width,vp.height));
+    vp=page.getViewport({scale});
+    const c=document.createElement('canvas');
+    c.width=Math.round(vp.width); c.height=Math.round(vp.height);
+    const ctx=c.getContext('2d');
+    ctx.fillStyle='#fff'; ctx.fillRect(0,0,c.width,c.height);
+    await page.render({canvasContext:ctx, viewport:vp}).promise;
+    canvases.push(c);
+  }
+  return canvases;
+}
+
+/* Bouton PHOTO — caméra directe (une image) */
+$('photoBtn').onclick=()=>$('cameraInput').click();
+$('cameraInput').addEventListener('change', async (e)=>{
+  const file=e.target.files&&e.target.files[0];
+  e.target.value='';
+  if(!file) return;
+  showLoader('Préparation de l’image…');
+  try{
+    const img=await loadImageFromFile(file);
+    const canvas=imageToCanvas(img, 2200);
+    hideLoader();
+    openEditor(canvas, null);
+  }catch(err){ hideLoader(); toast('Image illisible. Réessaie.'); console.warn(err); }
+});
+
+/* Bouton IMPORTER — photothèque / Fichiers : images ET PDF, multi-sélection */
+$('importBtn').onclick=()=>$('importInput').click();
+$('importInput').addEventListener('change', async (e)=>{
+  const files=[...(e.target.files||[])];
+  e.target.value='';
+  if(!files.length) return;
+  showLoader('Importation…');
+  const canvases=[];
+  try{
+    for(const f of files){
+      const isPdf = f.type==='application/pdf' || /\.pdf$/i.test(f.name);
+      if(isPdf){
+        canvases.push(...await rasterizePDF(f));
+      } else {
+        const img=await loadImageFromFile(f);
+        canvases.push(imageToCanvas(img, 2200));
+      }
+    }
+  }catch(err){
+    hideLoader();
+    toast(/pdfjs/.test(err.message||'') ? 'Lecture PDF impossible (connexion ?).' : 'Fichier illisible.');
+    console.warn(err); return;
+  }
+  hideLoader();
+  if(!canvases.length){ toast('Aucun document trouvé.'); return; }
+  if(canvases.length===1){
+    openEditor(canvases[0], null);            // une seule page → éditeur (cadrage/filtre)
+  } else {
+    canvases.forEach(addPageFromCanvas);      // plusieurs → ajoutées telles quelles, modifiables ensuite
+    refreshPages(); showView('pages');
+    toast(canvases.length+' pages ajoutées. Touche ✎ pour en retoucher une.');
+  }
+});
+
+/* ============================================================
+   OCR (Tesseract.js, français)
+   ============================================================ */
+let tessPromise=null;
+function ensureTesseract(){
+  if(window.Tesseract) return Promise.resolve(true);
+  if(tessPromise) return tessPromise;
+  tessPromise=new Promise((resolve)=>{
+    const s=document.createElement('script');
+    s.async=true; s.src='https://cdn.jsdelivr.net/npm/tesseract.js@5.1.0/dist/tesseract.min.js';
+    s.onload=()=>resolve(true); s.onerror=()=>resolve(false);
+    document.body.appendChild(s);
+  });
+  return tessPromise;
+}
+$('ocrBtn').onclick=async()=>{
+  if(!state.pages.length) return;
+  showLoader('Chargement du moteur OCR…', true);
+  const ok=await ensureTesseract();
+  if(!ok){ hideLoader(); toast('OCR indisponible (connexion ?).'); return; }
+  let out='';
+  try{
+    for(let i=0;i<state.pages.length;i++){
+      $('loaderMsg').textContent=`Lecture — page ${i+1}/${state.pages.length}`;
+      setLoaderProgress(0);
+      const res=await Tesseract.recognize(state.pages[i].data,'fra',{
+        logger:m=>{ if(m.status==='recognizing text') setLoaderProgress(m.progress); }
+      });
+      const txt=(res.data.text||'').trim();
+      out += (i? `\n\n——— Page ${i+1} ———\n\n`:'') + txt;
+    }
+  }catch(err){ hideLoader(); toast('Erreur OCR. Réessaie.'); console.warn(err); return; }
+  hideLoader();
+  $('ocrText').value=out.trim();
+  $('ocrInfo').textContent=`${state.pages.length} page(s) · français`;
+  showView('text');
+  setReadout('Texte extrait par OCR');
+};
+$('closeText').onclick=()=>{ showView('pages'); refreshPages(); };
+$('copyText').onclick=async()=>{
+  const t=$('ocrText').value;
+  try{ await navigator.clipboard.writeText(t); toast('Texte copié.'); }
+  catch{ $('ocrText').select(); document.execCommand&&document.execCommand('copy'); toast('Texte sélectionné — copie-le.'); }
+};
+$('downloadText').onclick=()=>{
+  const blob=new Blob([$('ocrText').value],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download='scan-texte.txt'; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+};
+
+/* ============================================================
+   EXPORT PDF (jsPDF)
+   ============================================================ */
+$('pdfBtn').onclick=()=>{
+  if(!state.pages.length) return;
+  if(!window.jspdf){ toast('Module PDF non chargé. Recharge la page.'); return; }
+  const { jsPDF }=window.jspdf;
+  const pdf=new jsPDF({unit:'mm',format:'a4',compress:true});
+  const PW=210, PH=297, M=8, maxW=PW-2*M, maxH=PH-2*M;
+  state.pages.forEach((p,idx)=>{
+    if(idx) pdf.addPage();
+    const ratio=Math.min(maxW/p.w, maxH/p.h);
+    const w=p.w*ratio, h=p.h*ratio;
+    const x=(PW-w)/2, y=(PH-h)/2;
+    pdf.addImage(p.data,'JPEG',x,y,w,h,undefined,'FAST');
+  });
+  const name='scan-'+new Date().toISOString().slice(0,10)+'.pdf';
+  pdf.save(name);
+  toast('PDF généré.');
+};
+
+/* ============================================================
+   AIDE
+   ============================================================ */
+$('helpBtn').onclick=()=>$('helpSheet').classList.add('open');
+$('helpClose').onclick=()=>$('helpSheet').classList.remove('open');
+$('helpSheet').onclick=e=>{ if(e.target===$('helpSheet')) $('helpSheet').classList.remove('open'); };
+
+/* ============================================================
+   INIT
+   ============================================================ */
+refreshPages();
+ensureOpenCV(); // pré-chargement discret pour accélérer le 1er cadrage
+
+/* Service worker : permet l'installation et le fonctionnement hors-ligne de l'interface */
+if('serviceWorker' in navigator){
+  window.addEventListener('load',()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
+}
+</script>
+</body>
+</html>
